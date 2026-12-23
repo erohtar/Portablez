@@ -1,0 +1,19 @@
+# Keep inputs, personal configuration, builds, local notes and audit evidence private.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/Audit.ps1
+!/Build.ps1
+!/Capture.ps1
+!/src/
+/src/*
+!/src/*.cs
+!/src/*.ps1
+!/src/*.nsh
+!/src/Studio.xaml
+!/src/Portablez.ico
+!/tests/
+/tests/*
+!/tests/Verify.ps1
+!/Portablez.png

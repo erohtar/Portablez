@@ -1,0 +1,102 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Portablez" Width="888" Height="755" MinWidth="830" MinHeight="725" Background="#F5F7FA"
+ WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" Foreground="#14283C" FontSize="14" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Padding" Value="15,8"/><Setter Property="Background" Value="#E3EAF2"/><Setter Property="Foreground" Value="#193753"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border Name="bg" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Opacity" Value=".82"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="bg" Property="Opacity" Value=".65"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bg" Property="Opacity" Value=".48"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Side" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="#203952"/><Setter Property="Foreground" Value="#E6F3FF"/>
+   <Setter Property="Margin" Value="0,0,0,8"/><Setter Property="HorizontalContentAlignment" Value="Left"/>
+  </Style>
+  <Style TargetType="TextBox"><Setter Property="Padding" Value="8,6"/><Setter Property="BorderBrush" Value="#C7D4E0"/></Style>
+  <Style TargetType="ComboBox"><Setter Property="Height" Value="35"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="7,3"/></Style>
+  <Style x:Key="Label" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,7"/></Style>
+ </Window.Resources>
+ <Grid>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="207"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+  <Border Background="#10263B" Padding="20,27,20,23">
+   <DockPanel LastChildFill="True">
+    <StackPanel DockPanel.Dock="Top">
+     <StackPanel Orientation="Horizontal">
+      <Path Fill="#53E5BA" Data="M0,5 L12,5 16,10 31,10 31,15 0,15 Z M0,18 L34,18 29,32 0,32Z"/>
+      <TextBlock Text="Portablez" FontSize="24" FontWeight="Bold" Foreground="White" Margin="9,0,0,0"/>
+     </StackPanel>
+     <TextBlock Text="WORKSPACE" FontSize="11" FontWeight="Bold" Foreground="#93B3CB" Margin="0,52,0,14"/>
+     <Button Name="Packages" Style="{StaticResource Side}" Content="Open destination"/>
+     <Button Name="Reports" Style="{StaticResource Side}" Content="Audit reports"/>
+     <Button Name="Retest" Style="{StaticResource Side}" Content="Test a package"/>
+     <Button Name="Tools" Style="{StaticResource Side}" Content="PortableApps tools" ToolTip="Choose the trusted folder containing PortableApps.comLauncher and 7-ZipPortable."/>
+     <Button Name="Guide" Style="{StaticResource Side}" Content="Quick guide"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom">
+     <TextBlock Text="BUILT WITH" Foreground="#93B3CB" FontSize="11" FontWeight="Bold"/>
+     <TextBlock Text="PortableApps.com&#x0a;Launcher" Foreground="#E6F3FF" FontWeight="SemiBold" Margin="0,6,0,0"/>
+    </StackPanel>
+    <Grid/>
+   </DockPanel>
+  </Border>
+  <Grid Grid.Column="1" Margin="30,23,30,24">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <StackPanel Name="Form">
+    <TextBlock Text="Make an app portable" FontWeight="Bold" FontSize="27"/>
+    <TextBlock Text="Package a trusted Windows app with its own data folder." Foreground="#50677D" Margin="0,4,0,19"/>
+    <Border Name="Drop" AllowDrop="True" Background="#E7F4F1" BorderBrush="#91CDBD" BorderThickness="1" CornerRadius="9" Padding="17,15">
+     <StackPanel>
+      <TextBlock Name="Title" Text="Drop an installer, archive or folder here" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Name="Path" Text="EXE, MSI, ZIP or 7z   /   Direct extraction runs no setup." Foreground="#416566" Margin="0,4,0,13" TextTrimming="CharacterEllipsis"/>
+      <StackPanel Orientation="Horizontal">
+       <Button Name="Browse" Content="Choose file" Foreground="White" Background="#136D61"/>
+       <Button Name="Folder" Content="Choose folder" Background="White" Margin="8,0"/>
+       <Button Name="Capture" Content="Capture in Sandbox" Background="White" IsEnabled="False" ToolTip="Run setup in an offline Sandbox and select its installed EXE."/>
+      </StackPanel>
+     </StackPanel>
+    </Border>
+    <Grid Margin="0,18,0,14">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="15"/><ColumnDefinition Width="185"/></Grid.ColumnDefinitions>
+     <StackPanel>
+      <TextBlock Style="{StaticResource Label}" Text="Package name (optional)"/>
+      <TextBox Name="AppName" Height="35" ToolTip="Leave blank to use the EXE name. Use a new name for another build."/>
+     </StackPanel>
+     <StackPanel Grid.Column="2">
+      <TextBlock Style="{StaticResource Label}" Text="Profile"/>
+      <ComboBox Name="Mode" SelectedIndex="0" ToolTip="Auto detects Electron, VS Code and SumatraPDF. Standard redirects environment variables.">
+       <ComboBoxItem>Auto</ComboBoxItem><ComboBoxItem>Standard</ComboBoxItem><ComboBoxItem>Electron</ComboBoxItem><ComboBoxItem>VSCode</ComboBoxItem><ComboBoxItem>Sumatra</ComboBoxItem>
+      </ComboBox>
+     </StackPanel>
+    </Grid>
+    <TextBlock Style="{StaticResource Label}" Text="Main EXE (auto-detected unless you choose one)"/>
+    <ComboBox Name="Entry" IsEditable="True" ToolTip="Use a path relative to the extracted folder."/>
+    <TextBlock Style="{StaticResource Label}" Text="Destination folder (a new app folder will be created here)" Margin="0,14,0,7"/>
+    <DockPanel>
+     <Button DockPanel.Dock="Right" Name="DefaultDestination" Content="Use PortableApps" Margin="8,0,0,0"/>
+     <Button DockPanel.Dock="Right" Name="PickDestination" Content="Browse..." Margin="8,0,0,0"/>
+     <TextBox Name="Destination" Height="35" IsReadOnly="True" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+    </DockPanel>
+    <CheckBox Name="Verify" IsChecked="True" Margin="0,17,0,16" VerticalContentAlignment="Center" Content="Test, repair and retest automatically in offline Windows Sandbox"/>
+   </StackPanel>
+   <Border Grid.Row="1" Background="White" CornerRadius="8" Padding="14,10" BorderBrush="#DCE3ED" BorderThickness="1">
+    <DockPanel>
+     <TextBlock Name="State" DockPanel.Dock="Top" Text="Ready" FontWeight="SemiBold" Margin="0,0,0,4"/>
+     <TextBox Name="Log" IsReadOnly="True" BorderThickness="0" Padding="0" FontSize="13" Foreground="#425C75" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Text="Apps that bypass profile settings can still write to Windows. Check the audit before launching a package on this PC."/>
+    </DockPanel>
+   </Border>
+   <Grid Grid.Row="2" Margin="0,16,0,0">
+    <Button Name="Result" Content="Show output" HorizontalAlignment="Left" Visibility="Collapsed"/>
+    <ProgressBar Name="Progress" HorizontalAlignment="Left" Width="200" Height="5" Visibility="Collapsed" Foreground="#12846D" IsIndeterminate="True"/>
+    <Button Name="Build" Content="Build package" HorizontalAlignment="Right" IsEnabled="False" Background="#11695C" Foreground="White" Padding="26,11" FontSize="15"/>
+   </Grid>
+  </Grid>
+ </Grid>
+</Window>
