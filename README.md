@@ -4,6 +4,8 @@ Build a portable folder from a trusted Windows installer, archive or application
 
 **[Download for Windows x64](https://github.com/erohtar/Portablez/releases/latest)** · [Setup](#setup) · [Command line](#commands) · [What the check means](#what-the-check-means)
 
+**New in 1.1.0** · [Ask Codex or Claude](#ask-codex-or-claude) after a failed build, reuse verified fixes and optionally share them on GitHub. See the [agent guide for verified lessons](Lessons/CONTEXT.md).
+
 ![Portablez showing the input, profile, destination picker and automatic Sandbox check](Portablez.png)
 
 ## Setup
@@ -43,6 +45,16 @@ Portablez builds in a temporary folder. The default check compares the app, a mo
 An unrecognized startup failure stops the build with diagnostic evidence under Reports. A completed comparison with unresolved changes is labeled **Needs review**. Use the individual report to inspect the paths. An unknown installer format or multiple plausible applications may still need manual capture or selection. **Test a package** is a separate inspection of an existing package and leaves its files unchanged. For command-line automation pass `-Audit` to [Build.ps1](Build.ps1).
 
 Leave the launcher running until the app fully exits. Tray apps such as Ente Photos need their Quit command. Some Electron apps temporarily register a URL handler. PortableApps restores the previous handler on a normal exit. Avoid running an installed copy at the same time.
+
+## Ask Codex or Claude
+
+1. Optionally install and sign in to [Codex CLI](https://developers.openai.com/codex/noninteractive/) or [Claude Code](https://code.claude.com/docs/en/cli-reference). Check that `codex --version` or `claude --version` works in a new terminal, then reopen Portablez. A chat window alone is insufficient. No AI account is needed for ordinary builds or for replaying a lesson.
+2. After **Action stopped**, an ambiguous main EXE or **Needs review**, choose **Ask Codex** or **Ask Claude**. Review the summary before sending it. The CLI may use an online service and bill your account. Portablez sends executable basenames, profile and diagnostic categories. It does not attach installers, screenshots, report files, full paths or account credentials.
+3. The assistant can select a detected EXE, a profile and supported fixes. Portablez tests one proposed build in offline Sandbox, including its normal repair checks. It can also suggest guided capture, prerequisites or manual review. A passing retry saves a local lesson. A failed retry keeps the evidence. Earlier packages are left alone, so use the newly verified package.
+4. To learn from other successful builds, set **Learn on pass** to a CLI and consent for this session. It starts **Off**. Only new builds that pass the full audit qualify. Replays and **Test a package** do not call a model automatically. If the CLI fails, the successful build remains available.
+5. Keep **Auto** and the main EXE blank to reuse matching lessons. Portablez checks the exact input fingerprint locally, including community lessons in this copy. A different version may need a new lesson. Keep Sandbox testing on. Use an explicit profile or `-IgnoreLessons` to bypass replay.
+
+**Share only if you choose.** On a new verified lesson, inspect the JSON before accepting the GitHub prompt. The input fingerprint and relative program name may identify private software. **No** keeps it local. **Yes** uses the signed-in [GitHub CLI](https://cli.github.com/) account to open a public PR to [erohtar/Portablez](https://github.com/erohtar/Portablez). It can create a fork. No Git checkout is needed. See [manual submission and troubleshooting](Lessons/CONTEXT.md) if GitHub CLI is unavailable. Merged lessons reach others when they update their copy.
 
 ## When direct extraction fails
 

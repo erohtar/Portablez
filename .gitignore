@@ -3,6 +3,7 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/AGENTS.md
 !/Audit.ps1
 !/Build.ps1
 !/Capture.ps1
@@ -16,4 +17,10 @@
 !/tests/
 /tests/*
 !/tests/Verify.ps1
+!/tests/Lessons.ps1
+!/Lessons/
+/Lessons/*
+!/Lessons/CONTEXT.md
+!/Lessons/*.json
+!/CLAUDE.md
 !/Portablez.png

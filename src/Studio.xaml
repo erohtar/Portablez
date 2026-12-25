@@ -39,6 +39,10 @@
      <Button Name="Retest" Style="{StaticResource Side}" Content="Test a package"/>
      <Button Name="Tools" Style="{StaticResource Side}" Content="PortableApps tools" ToolTip="Choose the trusted folder containing PortableApps.comLauncher and 7-ZipPortable."/>
      <Button Name="Guide" Style="{StaticResource Side}" Content="Quick guide"/>
+     <TextBlock Text="LEARN ON PASS" FontSize="11" FontWeight="Bold" Foreground="#93B3CB" Margin="0,18,0,8"/>
+     <ComboBox Name="Learn" SelectedIndex="0" ToolTip="Optionally ask a signed-in CLI to record verified settings for new builds this session.">
+      <ComboBoxItem>Off</ComboBoxItem><ComboBoxItem>Codex</ComboBoxItem><ComboBoxItem>Claude</ComboBoxItem>
+     </ComboBox>
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom">
      <TextBlock Text="BUILT WITH" Foreground="#93B3CB" FontSize="11" FontWeight="Bold"/>
@@ -94,6 +98,10 @@
    </Border>
    <Grid Grid.Row="2" Margin="0,16,0,0">
     <Button Name="Result" Content="Show output" HorizontalAlignment="Left" Visibility="Collapsed"/>
+    <StackPanel Name="Assist" Orientation="Horizontal" HorizontalAlignment="Center" Visibility="Collapsed">
+     <Button Name="AskCodex" Content="Ask Codex" Padding="10,8" Margin="0,0,6,0"/>
+     <Button Name="AskClaude" Content="Ask Claude" Padding="10,8"/>
+    </StackPanel>
     <ProgressBar Name="Progress" HorizontalAlignment="Left" Width="200" Height="5" Visibility="Collapsed" Foreground="#12846D" IsIndeterminate="True"/>
     <Button Name="Build" Content="Build package" HorizontalAlignment="Right" IsEnabled="False" Background="#11695C" Foreground="White" Padding="26,11" FontSize="15"/>
    </Grid>

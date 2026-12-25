@@ -9,11 +9,18 @@ param(
     [switch]$AuditOnly,
     [string]$Platform,
     [scriptblock]$Log={param($message) Write-Host $message},
-    [string]$Destination
+    [string]$Destination,
+    [switch]$IgnoreLessons,
+    [pscustomobject]$Proposal,
+    [hashtable]$Facts=@{}
 )
 $ErrorActionPreference='Stop'
-if($AuditOnly){$Audit=$true}
+if($AuditOnly -or $Proposal){$Audit=$true}
+$Facts.Clear()
+$Facts.Symptom='Build'
+$Facts.Stage='Setup'
 $root=$PSScriptRoot
+. "$root\src\Lessons.ps1"
 . "$root\src\Inno.ps1"
 . "$root\src\Profiles.ps1"
 . "$root\src\Repair.ps1"
@@ -130,6 +137,7 @@ function Select-Entry {
         $relative=$_.FullName.Substring($payload.Length+1)
         if($relative -notmatch '(^|\\)\$' -and $_.BaseName -notmatch '^(unins|uninst|install(er)?$|setup|update(r)?$|crashpad|squirrel(?:setup|updater?)?$|elevate$)|_ExecutionStub$'){ $relative }
     })
+    $Facts.Choices=@($choices | Where-Object {Test-PortablezEntry $_} | Select-Object -First 30)
     if(!$choices.Count){throw 'No application EXE found. Try Sandbox capture or use an extracted application folder.'}
     if($Entry){
         if($Entry -notin $choices){throw "Entry not found. Choices: $($choices -join ' | ')"}
@@ -161,6 +169,7 @@ function Select-Entry {
         if((Test-Path -LiteralPath "$parent\runtime\bin\java.dll") -or (Test-Path -LiteralPath "$parent\jre\bin\java.dll")){return $apps[0]}
     }
     if($choices.Count -eq 1){return $choices[0]}
+    $Facts.Symptom='Entry'
     throw "Choose the main EXE: $($choices -join ' | ')"
 }
 function Write-Config {
@@ -216,8 +225,29 @@ try {
     New-Folder "$package\Data"
     New-Folder "$package\Other"
     & $Log "Reading $($inputItem.Name) without launching it"
+    $Facts.Stage='Extract'
+    if($inputItem.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Select the actual source, not a link.'}
+    if(!$inputItem.PSIsContainer){$Facts.Hash=Get-PortablezFingerprint $inputItem}
     $kind=Read-Source
+    if($inputItem.PSIsContainer){$Facts.Hash=Get-PortablezFingerprint (Get-Item -LiteralPath $payload)}
+    $Facts.Stage='Select'
+    $lesson=$null
+    if($Proposal){
+        Assert-PortablezLesson $Proposal $Facts.Hash
+        $lesson=$Proposal
+    }elseif(!$IgnoreLessons -and !$Entry -and $Mode -eq 'Auto'){
+        $lesson=Read-PortablezLesson "$root\Lessons" $Facts.Hash $Log
+        if($lesson){$Facts.Reused=$true}
+    }
+    if($lesson){
+        $Entry=$lesson.Entry
+        $Mode=$lesson.Mode
+        $Facts.Symptom=$lesson.Symptom
+        & $Log "Applying lesson for this input: $Entry / $Mode / $($lesson.Fixes -join ', ')"
+    }
     $Entry=Select-Entry
+    $Facts.Entry=$Entry
+    $Facts.Stage='Build'
     if($Entry -notmatch '^[a-zA-Z0-9 _.()+\\-]+$'){throw 'Use a simple ASCII executable path without INI metacharacters.'}
     $stem=[IO.Path]::GetFileNameWithoutExtension($Entry)
     $autoName=!$Name
@@ -225,7 +255,7 @@ try {
     if($Name -notmatch '^[a-zA-Z0-9][a-zA-Z0-9 ._+-]{0,59}$'){throw 'Use a short package name starting with a letter or digit.'}
     $id=($Name -replace '[^a-zA-Z0-9]','')+'Portable'
     $dest=Join-Path $Destination $id
-    if(!$AuditOnly -and $autoName -and $Audit -and (Test-Path -LiteralPath $dest)){
+    if(!$AuditOnly -and ($autoName -or $Proposal) -and $Audit -and (Test-Path -LiteralPath $dest)){
         $prefix=$id.Substring(0,$id.Length-8)
         for($n=2;Test-Path -LiteralPath $dest;$n++){
             $id="$prefix${n}Portable"
@@ -245,6 +275,8 @@ try {
         else{'Standard'}
     }
     $v=[Diagnostics.FileVersionInfo]::GetVersionInfo($target)
+    $Facts.Mode=$Mode
+    $Facts.Fixes=@()
     $version=@($v.FileMajorPart,$v.FileMinorPart,$v.FileBuildPart,$v.FilePrivatePart) -join '.'
     & $Log "$Entry  /  $Mode  /  $version"
     if($stem -eq 'stremio-shell-ng'){
@@ -267,27 +299,50 @@ try {
     Run-Tool $compiler @('/V2',"/DPACKAGE=$package","/DNamePortable=$Name Portable","/DAppID=$id","/DVersion=$version",$launcher) | Out-Null
     if(!(Test-Path -LiteralPath "$package\$id.exe")){throw 'Compiler returned without a launcher.'}
     Copy-Item -LiteralPath "$pal\Other\Source\License.txt" -Destination "$package\Other\Launcher-License.txt"
-    $inputHash=if(!$inputItem.PSIsContainer){(Get-FileHash -LiteralPath $Source).Hash}
     $receipt=[ordered]@{
         AppID=$id; Entry=$Entry; Mode=$Mode; Version=$version; Extractor=$kind
-        Input=$inputItem.Name; InputSHA256=$inputHash
+        Input=$inputItem.Name; InputSHA256=$Facts.Hash
         ProgramSHA256=(Get-FileHash -LiteralPath $target).Hash
         LauncherSHA256=(Get-FileHash -LiteralPath "$package\$id.exe").Hash
         CreatedUTC=[datetime]::UtcNow.ToString('o')
     }
     if($runtimeHash){$receipt['VCRuntimeSHA256']=$runtimeHash}
-    $receipt | ConvertTo-Json | Set-Content -LiteralPath "$package\Other\Portablez.json" -Encoding UTF8
+    if($lesson){
+        $receipt['Lesson']=$lesson
+        $receipt=[pscustomobject]$receipt
+        foreach($fix in $lesson.Fixes){
+            & $Log (Set-PortablezProfileFix $fix $receipt "$info\Launcher\$id.ini")
+            $Facts.Fixes+=$fix
+        }
+    }
+    $receipt | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$package\Other\Portablez.json" -Encoding UTF8
     if($Audit){
         $stage="$work\$id"
         [IO.Directory]::Move($package,$stage)
         $package=$stage
-        $reportDir=Invoke-PortablezChecks $package $Log
-        if($AuditOnly){
+        $Facts.Stage='Audit'
+        $reportDir=Invoke-PortablezChecks $package $Log $Facts
+        $final=Get-Content -LiteralPath "$package\Other\Portablez.json" -Raw | ConvertFrom-Json
+        $Facts.Passed=($final.Assessment -eq 'Pass')
+        if($Facts.Passed){
+            if($Facts.Symptom -eq 'Build' -and !$Proposal){$Facts.Symptom='Verified'}
+            foreach($attempt in $final.Attempts){
+                if($attempt.Repair -in 'WebView','GLib','Java','Tray','Electron' -and $attempt.Repair -notin $Facts.Fixes){
+                    $Facts.Fixes+=$attempt.Repair
+                }
+            }
+            if($Proposal){
+                try{Save-PortablezLesson "$root\Lessons" $Facts $Log}
+                catch{& $Log "Passed, but could not save the lesson. $_"}
+            }
+        }
+        if($AuditOnly -or ($Proposal -and !$Facts.Passed)){
             Copy-Item -LiteralPath "$package\Other\Portablez.json" -Destination "$reportDir\build.json"
             Copy-Item -LiteralPath "$package\App\AppInfo\Launcher\$id.ini" -Destination "$reportDir\launcher.ini"
             return $reportDir
         }
     }
+    $Facts.Stage='Publish'
     Publish-PortablezPackage $package $dest $Log
     & $Log "Built $dest\$id.exe"
 } finally {

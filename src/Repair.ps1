@@ -84,7 +84,43 @@ function Get-PortablezFix($result,$report,$dir,$meta,$target,$lines){
     if($failure -match 'still running after close' -and !$meta.TryTray -and $detail -notmatch 'NoCloseDiag|#32770|Splash|SunAwt'){return 'Tray'}
 }
 
-function Invoke-PortablezChecks($packagePath,$log){
+function Set-PortablezProfileFix($fix,$meta,$ini){
+    $lines=Get-Content -LiteralPath $ini
+    $envLines=@()
+    switch($fix){
+        Tray {
+            $meta | Add-Member -Force NoteProperty TryTray $true
+            return 'Retry with the application notification menu'
+        }
+        GLib {
+            $envLines=@('GSETTINGS_BACKEND=keyfile','XDG_CONFIG_HOME=%PAL:DataDir%\UserData')
+            $reason='Save GLib preferences in Data'
+        }
+        Java {
+            $lines=$lines|Where-Object {$_ -notmatch '^(USERPROFILE|HOME|HOMEDRIVE|HOMEPATH)='}
+            $envLines=@('JAVA_TOOL_OPTIONS=-Duser.home="%PAL:DataDir%\Profile"')
+            $reason='Use the JVM home setting'
+        }
+        WebView {
+            $envLines=@('WEBVIEW2_USER_DATA_FOLDER=%PAL:DataDir%\UserData')
+            $reason='Redirect WebView2 data and use the guest runtime'
+        }
+        Electron {
+            if($meta.Mode -ne 'Electron'){throw 'Electron fix requires the Electron profile.'}
+            $lines=$lines | Where-Object {$_ -notmatch '^CommandLineArguments='}
+            $reason='Retry Electron with redirected profile only'
+        }
+        default {throw 'Unsupported profile fix'}
+    }
+    foreach($line in $envLines){
+        $key=$line.Split('=')[0]
+        if(!($lines -match "^$key=")){$lines=$lines|ForEach-Object {$_;if($_ -eq '[Environment]'){$line}}}
+    }
+    $lines | Set-Content -LiteralPath $ini -Encoding Ascii
+    $reason
+}
+
+function Invoke-PortablezChecks($packagePath,$log,$facts){
     $root=Split-Path -Parent $PSScriptRoot
     $receipt="$packagePath\Other\Portablez.json"
     $meta=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
@@ -112,6 +148,19 @@ function Invoke-PortablezChecks($packagePath,$log){
         $history+=[pscustomobject]@{Attempt=$round;Run=(Split-Path -Leaf $dir);Result=$result;Failure=$failure;Repair=$fix}
         ConvertTo-Json -InputObject $history | Set-Content -LiteralPath "$dir\attempts.json" -Encoding UTF8
         & $log "$result $failure"
+        if($facts -and $result -ne 'Pass'){
+            $facts.Symptom=switch -Regex ("$result $failure"){
+                'still running|after close|close request|could not close' {'Exit';break}
+                'residue|left behind|registry changes|restoration' {'Residue';break}
+                'retained|raw profile' {'Storage';break}
+                default {'Startup'}
+            }
+            $facts.Tried=@($fixes)
+            $evidence="$result $failure "+(Get-Content -LiteralPath "$dir\Portable-window.json" -Raw -ErrorAction SilentlyContinue)
+            $facts.Signals=@(foreach($signal in 'WebView2','JVM','Java','VCRUNTIME140','GSettings','URL handler','no window','dialog','still running','timed out','offline'){
+                if($evidence -match $signal){$signal}
+            })
+        }
         if(!$fix){
             if(!$report){throw "No further safe automatic fix. $failure  Evidence in $dir"}
             $meta | Add-Member -Force NoteProperty Attempts $history
@@ -149,11 +198,6 @@ function Invoke-PortablezChecks($packagePath,$log){
                 $lines+=@('','[Activate]','Registry=true','','[RegistryKeys]',"java_prefs=HKCU\Software\JavaSoft\Prefs\$node")
                 $reason='Persist the matching Java Preferences node with the app'
             }
-            Tray {
-                $meta | Add-Member -Force NoteProperty TryTray $true
-                $meta | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $receipt -Encoding UTF8
-                $reason='Retry with the application notification menu'
-            }
             Runtime {
                 $hash=Copy-PortablezRuntime (Split-Path -LiteralPath $target)
                 if(!$hash){throw 'Runtime could not be added.'}
@@ -166,24 +210,11 @@ function Invoke-PortablezChecks($packagePath,$log){
                 $lines+=@('','[Activate]','Registry=true','','[RegistryKeys]',"-=HKCU\Software\Classes\$name")
                 $reason="Protect and restore the $name URL handler"
             }
-            GLib {
-                $envLines=@('GSETTINGS_BACKEND=keyfile','XDG_CONFIG_HOME=%PAL:DataDir%\UserData')
-                $reason='Save GLib preferences in Data'
+            default {
+                $reason=Set-PortablezProfileFix $fix $meta $ini
+                if($fix -eq 'Tray'){$meta | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $receipt -Encoding UTF8}
+                $lines=Get-Content -LiteralPath $ini
             }
-            Java {
-                $lines=$lines|Where-Object {$_ -notmatch '^(USERPROFILE|HOME|HOMEDRIVE|HOMEPATH)='}
-                $envLines=@('JAVA_TOOL_OPTIONS=-Duser.home="%PAL:DataDir%\Profile"')
-                $reason='Use the JVM home setting'
-            }
-            WebView {
-                $envLines=@('WEBVIEW2_USER_DATA_FOLDER=%PAL:DataDir%\UserData')
-                $reason='Redirect WebView2 data and use the guest runtime'
-            }
-            Electron {
-                $lines=$lines | Where-Object {$_ -notmatch '^CommandLineArguments='}
-                $reason='Retry Electron with redirected profile only'
-            }
-            default {throw 'Unsupported repair'}
         }
         if($envLines.Count){$lines=$lines|ForEach-Object {$_;if($_ -eq '[Environment]'){$envLines}}}
         $lines | Set-Content -LiteralPath $ini -Encoding Ascii

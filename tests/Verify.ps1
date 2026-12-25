@@ -184,6 +184,7 @@ try{
         Assert-True (!($report.Checks -match '= False')) "$name audit check failed"
         "$name binaries match the last audit"
     }
+    & "$PSScriptRoot\Lessons.ps1"
     'pass' | Set-Content -LiteralPath "$PSScriptRoot\check.md"
     'Tests passed'
 }catch{

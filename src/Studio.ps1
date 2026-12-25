@@ -5,6 +5,7 @@ $root=Split-Path -Parent $PSScriptRoot
 . "$PSScriptRoot\Review.ps1"
 . "$PSScriptRoot\Inno.ps1"
 . "$PSScriptRoot\Destination.ps1"
+. "$PSScriptRoot\Assistant.ps1"
 [xml]$markup=Get-Content -LiteralPath "$PSScriptRoot\Studio.xaml" -Raw
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($markup))
 $window.Icon=[Windows.Media.Imaging.BitmapFrame]::Create([uri]"$PSScriptRoot\Portablez.ico")
@@ -60,6 +61,7 @@ function Select-Source($value){
     if(!(Test-Path -LiteralPath $value)){$ui.State.Text='Source not found';return}
     $item=Get-Item -LiteralPath $value
     $state.source=$item.FullName
+    $ui.Assist.Visibility='Collapsed'
     $ui.Title.Text=$item.Name
     $ui.Path.Text=$ui.Path.ToolTip=$item.FullName
     $ui.Entry.Items.Clear()
@@ -79,27 +81,93 @@ function Select-Source($value){
 }
 function Busy($on){
     $state.busy=$on
-    $ui.Form.IsEnabled=$ui.Retest.IsEnabled=$ui.Tools.IsEnabled=!$on
+    $ui.Form.IsEnabled=$ui.Retest.IsEnabled=$ui.Tools.IsEnabled=$ui.Learn.IsEnabled=!$on
     $ui.Build.IsEnabled=(!$on -and !!$state.source)
     $ui.Progress.Visibility=if($on){'Visible'}else{'Collapsed'}
 }
 function Start-JobUI($action,$settings){
     if($state.busy){return}
     Busy $true
-    $ui.Result.Visibility='Collapsed'
+    $ui.Assist.Visibility='Collapsed'
+    if($action -ne 'Submit'){$ui.Result.Visibility='Collapsed'}
     $ui.State.Text="$action in progress"
-    $ui.Log.Clear()
+    if($action -ne 'Submit' -and !$settings.Ask){$ui.Log.Clear()}
+    if($action -eq 'Build'){
+        if(!$settings.Ask){
+            $state.settings=$settings.Clone()
+            $state.facts=@{}
+        }
+        $settings.Facts=$state.facts
+        $settings.Learn=$ui.Learn.SelectedItem.Content
+    }
+    if($action -eq 'Capture'){$state.facts=@{Stage='Capture';Symptom='Build'}}
     $state.action=$action
     $state.messages=[Collections.Concurrent.ConcurrentQueue[string]]::new()
     $state.job=[PowerShell]::Create()
     [void]$state.job.AddScript({
-        param($file,$settings,$messages)
+        param($root,$action,$settings,$messages)
         $ErrorActionPreference='Stop'
+        . "$root\src\Assistant.ps1"
         $settings.Log={param($s) $messages.Enqueue([string]$s)}
-        & $file @settings
-    }).AddArgument("$root\$action.ps1").AddArgument($settings).AddArgument($state.messages)
+        if($action -eq 'Submit'){return Submit-PortablezLesson $settings.Record $settings.Log}
+        if($action -eq 'Build'){
+            $facts=$settings.Facts
+            $learn=$settings.Learn
+            $settings.Remove('Learn')
+            if($settings.Ask){
+                $messages.Enqueue("Consulting $($settings.Ask) ...")
+                $answer=Get-PortablezAdvice $settings.Ask $facts
+                switch($answer.Action){
+                    Capture {throw 'Assistant suggests Capture in Sandbox. Select the original offline installer and use the guided picker.'}
+                    Tools {throw 'Assistant suggests checking PortableApps tools, lessmsi and Windows Sandbox. See Quick guide.'}
+                    Review {throw 'No supported automatic change suggested. Review the evidence with the agent guide in Lessons.'}
+                }
+                $settings.Remove('Ask')
+                $settings.Proposal=$answer.Lesson
+                $settings.Audit=$true
+                $messages.Enqueue('Testing the proposed lesson in a new build.')
+            }
+        }
+        & "$root\$action.ps1" @settings
+        if($action -eq 'Build' -and $facts.Passed -and !$settings.Proposal -and !$facts.Reused -and $learn -in 'Codex','Claude'){
+            try{
+                $messages.Enqueue("Asking $learn to record the verified settings ...")
+                $answer=Get-PortablezAdvice $learn $facts
+                Save-PortablezLesson "$root\Lessons" $facts $settings.Log $answer.Lesson
+            }catch{$messages.Enqueue("Package passed. Lesson skipped. $_")}
+        }
+    }).AddArgument($root).AddArgument($action).AddArgument($settings).AddArgument($state.messages)
     $state.handle=$state.job.BeginInvoke()
     $timer.Start()
+}
+function Offer-PortablezHelp {
+    $ui.AskCodex.IsEnabled=[bool](Find-PortablezCli Codex)
+    $ui.AskClaude.IsEnabled=[bool](Find-PortablezCli Claude)
+    $ui.Assist.Visibility='Visible'
+    if($ui.AskCodex.IsEnabled -or $ui.AskClaude.IsEnabled){
+        $ui.Log.AppendText("`r`nAsk an installed CLI for a supported fix, or continue manually.`r`n")
+    }else{$ui.Log.AppendText("`r`nFor assistance, install Codex CLI or Claude Code and reopen Portablez. See Quick guide.`r`n")}
+    $ui.Log.ScrollToEnd()
+}
+function Ask-Portablez($provider){
+    if(!(Find-PortablezCli $provider)){
+        $ui.Log.AppendText("$provider CLI not found on PATH. See Quick guide.`r`n")
+        $ui.Log.ScrollToEnd()
+        return
+    }
+    $summary=(Get-PortablezQuestion $state.facts).Summary
+    $message="Send this summary to $provider using your CLI account? Provider usage charges may apply.`n`n$summary`n`nPortablez may retry once with a different EXE or profile, test in offline Sandbox and save a passing lesson locally. Sharing on GitHub requires separate approval."
+    if([Windows.MessageBox]::Show($window,$message,'Ask '+$provider+'?', 'YesNo','Question','No') -ne 'Yes'){return}
+    $settings=$state.settings.Clone()
+    $settings.Ask=$provider
+    $ui.Verify.IsChecked=$true
+    Start-JobUI Build $settings
+}
+function Offer-PortablezPR($record){
+    $message="Submit this public pull request to erohtar/Portablez on GitHub?`n`n$($record | ConvertTo-Json)`n`nUses the signed-in gh account, creates a fork if needed, and adds one JSON file on a new branch. Choose No to keep the lesson local."
+    if([Windows.MessageBox]::Show($window,$message,'Share verified lesson?', 'YesNo','Question','No') -eq 'Yes'){
+        Start-JobUI Submit @{Record=$record}
+    }
 }
 $timer=[Windows.Threading.DispatcherTimer]::new()
 $timer.Interval=[TimeSpan]::FromMilliseconds(160)
@@ -108,9 +176,16 @@ $timer.Add_Tick({
     while($state.messages.TryDequeue([ref]$s)){$ui.Log.AppendText("$s`r`n"); $ui.Log.ScrollToEnd()}
     if(!$state.handle.IsCompleted){return}
     $timer.Stop()
+    $share=$null
     try{
         $out=$state.job.EndInvoke($state.handle)
         Busy $false
+        if($state.action -eq 'Submit'){
+            $ui.State.Text='Pull request created'
+            $ui.Log.AppendText("$($out[0])`r`n")
+            $ui.Log.ScrollToEnd()
+            return
+        }
         $offer=($state.action -eq 'Build' -and !$SmokeTest -and !$ui.Verify.IsChecked)
         $ui.Result.Content='Show output'
         if($state.action -eq 'Capture'){
@@ -139,9 +214,19 @@ $timer.Add_Tick({
             }
         }
         $ui.Result.Visibility='Visible'
+        if($state.action -eq 'Build' -and !$SmokeTest){
+            if($state.facts.Saved){$share=$state.facts.Saved}
+            elseif($state.facts.Passed -eq $false){Offer-PortablezHelp}
+        }
         if($offer){Offer-MenuEntry ([string]$out[-1])}
     }catch{
         $msg=$_.Exception.GetBaseException().Message
+        if($state.action -eq 'Submit'){
+            $ui.State.Text='Lesson saved locally. Check GitHub before retrying.'
+            $ui.Log.AppendText("$msg See Lessons\CONTEXT.md for manual submission.`r`n")
+            $ui.Log.ScrollToEnd()
+            return
+        }
         if($msg -match 'Choose the main EXE: (.+)'){
             $ui.Entry.Items.Clear()
             foreach($item in ($Matches[1] -split ' \| ')){[void]$ui.Entry.Items.Add($item)}
@@ -150,7 +235,37 @@ $timer.Add_Tick({
         }else{$ui.State.Text='Action stopped'}
         $ui.Log.AppendText($msg)
         $ui.Log.ScrollToEnd()
+        if(!$SmokeTest -and $state.action -in 'Build','Capture'){
+            if($state.action -eq 'Capture'){
+                $state.settings=@{Source=$state.source;Destination=$ui.Destination.Text;Audit=$true}
+            }
+            if($state.facts.Passed){
+                $ui.Log.AppendText("`r`nThe audit passed. Check the destination and package permissions.")
+                return
+            }
+            $state.facts.Signals+=@(foreach($signal in 'lessmsi','PortableApps component','Sandbox is unavailable','Sandbox is active','No application EXE','already exists','destination folder','failed','timed out','not found','permission'){
+                if($msg -match $signal){$signal}
+            })
+            Offer-PortablezHelp
+        }
     }finally{$state.job.Dispose(); Busy $false}
+    if($share){Offer-PortablezPR $share}
+})
+$ui.AskCodex.Add_Click({Ask-Portablez Codex})
+$ui.AskClaude.Add_Click({Ask-Portablez Claude})
+function Confirm-PortablezLearning($provider){
+    $message="For this session, send executable names, profile, repair names and diagnostic categories to $provider after new builds pass Sandbox? CLI account usage charges may apply. Lessons are saved locally. GitHub submission is separate."
+    [Windows.MessageBox]::Show($window,$message,'Learn on pass?', 'YesNo','Question','No') -eq 'Yes'
+}
+$ui.Learn.Add_SelectionChanged({
+    $provider=$ui.Learn.SelectedItem.Content
+    if($provider -notin 'Codex','Claude'){return}
+    if(!(Find-PortablezCli $provider)){
+        $ui.Learn.SelectedIndex=0
+        $ui.State.Text="$provider CLI not found on PATH. See Quick guide."
+        return
+    }
+    if(!(Confirm-PortablezLearning $provider)){$ui.Learn.SelectedIndex=0}
 })
 $ui.Browse.Add_Click({
     $dlg=New-Object Microsoft.Win32.OpenFileDialog
