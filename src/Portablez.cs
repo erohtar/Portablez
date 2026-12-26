@@ -6,7 +6,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Portablez")]
 [assembly: AssemblyDescription("PortableApps launcher builder and Sandbox audit")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 internal static class Portablez
 {

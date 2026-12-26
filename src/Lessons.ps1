@@ -33,11 +33,47 @@ function Assert-PortablezSettings($record){
     }
 }
 
+function Assert-PortablezSteps($steps){
+    if($steps -isnot [array] -or !$steps.Count -or $steps.Count -gt 12){throw 'Expected 1 to 12 recipe steps.'}
+    foreach($step in $steps){
+        if($step -isnot [string] -or $step -cnotmatch '\A(?:Close|Key (?:Escape|Tab|ShiftTab|Enter|Space|CtrlQ|AltF4|Down|Up|Left|Right)|Wait [1-5]000|Click [1-9][0-9]{0,2} [1-9][0-9]{0,2}|Quit (?:--(?:quit|exit|shutdown)|-q|/exit))\z'){
+            throw 'Invalid guest action.'
+        }
+    }
+}
+
+function Test-PortablezRule($rule,$entry){
+    $stem=[IO.Path]::GetFileNameWithoutExtension($entry)
+    if($rule -isnot [string] -or $stem -notmatch '\A[a-z][a-z0-9]{3,39}\z' -or
+       $stem -match '^(https?|file|ftps?|mailto|shell|news|ms.*|windows.*|microsoft.*|search.*|data|about|chrome|edge|javascript|powershell|steam|sftp|classes|software|policies|registeredapplications)$'){return $false}
+    if($rule -cmatch '\AClass [A-Za-z][A-Za-z0-9.]{2,62}[A-Za-z0-9]\z'){return $rule -like "Class $stem*"}
+    if($rule -cmatch '\ACapabilities [A-Za-z0-9]+(?:\.[A-Za-z0-9]+){2,4}\z'){return $rule -like "*.$stem.*" -and $rule.Length -le 80}
+    $rule -cmatch '\ARegistered [A-Za-z0-9]+(?: [A-Za-z0-9]+){0,3}\z' -and ($rule -eq "Registered $stem" -or $rule -like "Registered $stem *") -and $rule.Length -le 80
+}
+
 function Assert-PortablezLesson($record,$hash){
-    Assert-PortablezFields $record @('Schema','InputSHA256','Entry','Mode','Fixes','Symptom')
+    $fields=@('Schema','InputSHA256','Entry','Mode','Fixes','Symptom')
+    if($record.Schema -eq 2){
+        if($record.Steps){
+            $fields+='Steps'
+            Assert-PortablezSteps $record.Steps
+            if('Tray' -in $record.Fixes){throw 'Use steps or Tray.'}
+        }
+        if($record.Rules){
+            $fields+='Rules'
+            $seen=@()
+            if($record.Rules -isnot [array] -or $record.Rules.Count -gt 12){throw 'Invalid launcher rules.'}
+            foreach($rule in $record.Rules){
+                if(!(Test-PortablezRule $rule $record.Entry) -or $rule -in $seen){throw 'Invalid or repeated launcher rule.'}
+                $seen+=$rule
+            }
+        }
+        if(!$record.Steps -and !$record.Rules){throw 'Empty recipe.'}
+    }
+    Assert-PortablezFields $record $fields
     Assert-PortablezSettings $record
     if('Electron' -in $record.Fixes -and $record.Mode -ne 'Electron'){throw 'Electron fix requires the Electron profile.'}
-    if(($record.Schema -isnot [int] -and $record.Schema -isnot [long]) -or $record.Schema -ne 1 -or
+    if(($record.Schema -isnot [int] -and $record.Schema -isnot [long]) -or $record.Schema -notin 1,2 -or
        $record.InputSHA256 -isnot [string] -or $record.InputSHA256 -cnotmatch '\A[A-F0-9]{64}\z' -or
        $record.InputSHA256 -cne $hash -or !(Test-PortablezEntry $record.Entry) -or
        $record.Symptom -isnot [string] -or $record.Symptom -cnotin 'Entry','Startup','Exit','Residue','Storage','Build','Verified'){
@@ -59,10 +95,19 @@ function Read-PortablezLesson($directory,$hash,$log){
     }
 }
 
-function New-PortablezLesson($facts,$mode,$entry,$fixes){
+function New-PortablezLesson($facts,$mode,$entry,$fixes,$steps,$rules){
     $lesson=[pscustomobject][ordered]@{
         Schema=1; InputSHA256=$facts.Hash; Entry=$entry; Mode=$mode
         Fixes=@($fixes); Symptom=$facts.Symptom
+    }
+    if($null -ne $steps){
+        Assert-PortablezSteps $steps
+        $lesson.Schema=2
+        $lesson | Add-Member NoteProperty Steps $steps
+    }
+    if($null -ne $rules){
+        $lesson.Schema=2
+        $lesson | Add-Member NoteProperty Rules $rules
     }
     Assert-PortablezLesson $lesson $facts.Hash
     $lesson
@@ -70,7 +115,7 @@ function New-PortablezLesson($facts,$mode,$entry,$fixes){
 
 function Save-PortablezLesson($directory,$facts,$log,$record){
     if(!$facts.Passed){throw 'A passing Sandbox audit is required.'}
-    $verified=New-PortablezLesson $facts $facts.Mode $facts.Entry $facts.Fixes
+    $verified=New-PortablezLesson $facts $facts.Mode $facts.Entry $facts.Fixes $facts.Steps $facts.Rules
     if(!$record){$record=$verified}
     elseif(($record | ConvertTo-Json) -cne ($verified | ConvertTo-Json)){throw 'Unverified settings.'}
     $path="$directory\local\$($facts.Hash).json"

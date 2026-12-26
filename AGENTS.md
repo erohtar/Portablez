@@ -8,6 +8,7 @@ Local Windows desktop tool and packaging pipeline. Start at [setup](README.md#se
 | --- | --- |
 | Build or test an app | [Quick guide](README.md) |
 | Diagnose a failed install, verify or share a lesson | [Agent guide](Lessons/CONTEXT.md) |
+| Inspect a guest screenshot or revise dialog steps | [Visual troubleshooting](Lessons/CONTEXT.md#visual-troubleshooting) and [guest actions](src/DialogGuest.ps1) |
 | Change extraction, profiles or automatic repairs | [Builder](Build.ps1), [profiles](src/Profiles.ps1), [repair rules](src/Repair.ps1) |
 | Interpret a Sandbox comparison | [Checks and limitations](README.md#what-the-check-means) |
 | Verify a change | [Regression suite](tests/Verify.ps1) and [lesson tests](tests/Lessons.ps1) |

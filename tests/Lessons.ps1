@@ -83,6 +83,68 @@ try{
         Check ($calls[-1].Data.base -eq 'main' -and $calls[-1].Data.head -eq ('contributor:'+$put[0].Data.branch)) 'Unexpected PR base or head'
     }
     . "$root\src\Repair.ps1"
+    & {
+        $sample=@{Hash='B'*64;Stage='Audit';Symptom='Exit';Choices=@('Example.exe');Entry='Example.exe';Mode='Standard';Fixes=@()}
+        $sample.Screenshot="$work\failure.png"
+        Reject {Get-PortablezScreenshot $sample}
+        function Get-PortablezScreenshot {return "$work\failure.png"}
+        [IO.File]::WriteAllBytes($sample.Screenshot,[byte[]](1,2,3))
+        $reply='{"Action":"Retry","Index":0,"Mode":"Standard","Fixes":[],"Steps":["Close","Wait 1000","Click 500 575"]}'
+        function Invoke-PortablezCli($name,$arguments,$body){
+            if($name -eq 'Claude'){
+                $image=($body|ConvertFrom-Json).message.content[0].source
+                Check ($image.data -ceq 'AQID' -and $image.media_type -eq 'image/png') 'Bad Claude image'
+                return (@{type='result';result=$reply}|ConvertTo-Json -Compress)
+            }
+            Check (($arguments -like '*--image*') -eq $expectImage) 'Incorrect screenshot consent'
+            $reply
+        }
+        $expectImage=$false
+        Reject {Get-PortablezAdvice Codex $sample}
+        $expectImage=$true
+        Reject {Get-PortablezAdvice Codex $sample -WithScreenshot -ImageHash ('A'*64)}
+        foreach($cli in 'Codex','Claude'){
+            $visual=(Get-PortablezAdvice $cli $sample -WithScreenshot).Lesson
+            Check ($visual.Schema -eq 2 -and $visual.Steps[2] -eq 'Click 500 575') 'Missing generated steps'
+        }
+        foreach($bad in 'Key Win','Click 0 2','Click 1000 1','Quit --exec','Wait 6000','Close;exit','Click 20 30 '){
+            Reject {Assert-PortablezSteps @($bad)}
+        }
+        Reject {Assert-PortablezSteps (@('Close')*13)}
+        Reject {New-PortablezLesson $sample Standard Example.exe @('Tray') @('Close')}
+        $expectImage=$false
+        $sample.Steps=$visual.Steps
+        $raw=@('HKCU\Software\Classes\example\shell\open\command','HKCU\Software\Classes\https\shell\open\command')
+        $evidence=@{Runs=@(@{After=@('HKCU\Software\app.example.chat\Capabilities')},@{},@{After=$raw})
+            Registrations=@('Example Chat','Unrelated');ObservedProtocols=@('example')}
+        $sample.Observed=@(Get-PortablezRules $evidence $sample.Entry)
+        Check (($sample.Observed -join ',') -ceq 'Capabilities app.example.chat,Class example,Registered Example Chat') 'Unsafe registration discovery'
+        Check (!(Get-PortablezFix 'URL handler left behind' $evidence $work @{} "$work\Example.exe" @())) 'Incomplete single-handler retry'
+        $reply='{"Action":"Retry","Index":0,"Mode":"Standard","Fixes":[],"Rules":["Class example","Capabilities app.example.chat","Registered Example Chat"]}'
+        $learned=(Get-PortablezAdvice Codex $sample).Lesson
+        $sample.Rules=$learned.Rules
+        $sample.Passed=$true
+        Save-PortablezLesson $work $sample {} $learned
+        $saved=Read-PortablezLesson $work $sample.Hash {}
+        Check ($saved.Schema -eq 2 -and $saved.Steps.Count -eq 3 -and $saved.Rules.Count -eq 3) 'Visual recipe did not round trip'
+        $wrong=$saved.PSObject.Copy()
+        $wrong.Steps=@('Key Enter')
+        Reject {Save-PortablezLesson $work $sample {} $wrong}
+        $wrong.Schema=1
+        Reject {Assert-PortablezLesson $wrong $sample.Hash}
+        $file="$work\rules.ini"
+        '[Environment]'|Set-Content -LiteralPath $file
+        Set-PortablezRules $saved $file
+        Reject {Set-PortablezRules $saved $file}
+        $lines=Get-Content -LiteralPath $file
+        Check ($lines -contains '-=HKCU\Software\Classes\example' -and $lines -contains '1=HKCU\Software\RegisteredApplications\Example Chat') 'Missing launcher rules'
+        $sample.Passed=$false
+        $reply=$reply.Replace('Class example','Class example2')
+        Reject {Get-PortablezAdvice Codex $sample}
+        foreach($bad in 'Class https','Class example\shell','Registered Example\Other','Capabilities Microsoft.Windows','Class other'){
+            Reject {New-PortablezLesson $sample Standard Example.exe @() $visual.Steps @($bad)}
+        }
+    }
     $ini="$work\profile.ini"
     '[Launch]','CommandLineArguments=placeholder','[Environment]','HOME=test' | Set-Content -LiteralPath $ini
     $meta=[pscustomobject]@{Mode='Electron'}

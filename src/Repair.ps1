@@ -1,4 +1,4 @@
-# A guest can report observations. Only the host selects from these fixed local fixes.
+# Validate guest observations on the host before applying launcher changes.
 function Test-PortablezVCRuntime($exe){
     $f=[IO.File]::OpenRead($exe)
     try{
@@ -30,6 +30,12 @@ function Get-PortablezAssessment($report,$meta,$ini){
         if(!$run.WindowClass -or $run.WindowClass -match 'Splash|^#32770$|^NoCloseDiag$|^QMessageBox$' -or $run.WindowTitle -match '^(Fatal Error|Error|Application Error)$' -or $run.ExitCode -ne 0){return "Startup dialog or bad exit during $($run.Run)"}
     }
     if($report.Checks -match '= False'){return 'Application restoration check failed'}
+    if($meta.Lesson.Rules){
+        $observed=@(Get-PortablezRules $report $meta.Entry)
+        foreach($rule in $meta.Lesson.Rules){
+            if($rule -notin $observed){return 'Registration not confirmed by the audit'}
+        }
+    }
     $wrapped=@($report.Runs[0..1].After)
     if($report.ObservedProtocols -or $wrapped -match '^HKCU\\Software\\Classes\\[^\\]+\\shell\\open\\command$'){return 'URL handler left behind'}
     if($wrapped -match '^HKCU\\Software\\GSettings\\'){return 'GSettings registry changes'}
@@ -67,6 +73,8 @@ function Get-PortablezFix($result,$report,$dir,$meta,$target,$lines){
     }
     if($result -eq 'GSettings registry changes' -and !($lines -match '^GSETTINGS_BACKEND=|^XDG_CONFIG_HOME=')){return 'GLib'}
     if($result -eq 'URL handler left behind'){
+        # A single scheme backup cannot restore a multi-class registration.
+        if($report.ObservedProtocols.Count -gt 1 -or $report.Registrations){return}
         # Only an exact application-specific scheme, never arbitrary keys supplied by a guest.
         $name=$stem -replace '[^a-z0-9]',''
         if($name -match '^[a-z][a-z0-9]{3,47}$' -and $name -notmatch '^(https?|file|ftp[s]?|mailto|shell|tel|news|ms.*|windows.*|search.*|data|about|chrome|edge|javascript|powershell|cmd|steam|ssh|smb|sftp)$' -and
@@ -81,7 +89,38 @@ function Get-PortablezFix($result,$report,$dir,$meta,$target,$lines){
     if($detail -match 'Failed to launch JVM|Java Virtual Machine' -and (Test-Path -LiteralPath "$bin\runtime\bin\java.dll") -and !($lines -match '^JAVA_TOOL_OPTIONS=')){return 'Java'}
     if($detail -match 'WebView2' -and $runtime -contains 'WebView2 present in guest = True' -and !($lines -match '^WEBVIEW2_USER_DATA_FOLDER=')){return 'WebView'}
     if($failure -match '^Portable - no window' -and $meta.Mode -eq 'Electron' -and $lines -match '^CommandLineArguments='){return 'Electron'}
-    if($failure -match 'still running after close' -and !$meta.TryTray -and $detail -notmatch 'NoCloseDiag|#32770|Splash|SunAwt'){return 'Tray'}
+    if($failure -match 'still running after close' -and !$meta.TryTray -and !$meta.Lesson.Steps -and $detail -notmatch 'NoCloseDiag|#32770|Splash|SunAwt'){return 'Tray'}
+}
+
+function Get-PortablezRules($report,$entry){
+    if(!$report){return}
+    $rules=@(foreach($path in (@($report.Runs[0].After)+@($report.Runs[2].After))){
+        if($path -match '^HKCU\\Software\\Classes\\([a-z0-9.]+)\\shell\\open\\command$'){"Class $($Matches[1])"}
+        if($path -match '^HKCU\\Software\\([a-z0-9.]+)\\Capabilities$'){"Capabilities $($Matches[1])"}
+    })
+    foreach($name in $report.ObservedProtocols){$rules+="Class $name"}
+    foreach($name in $report.Registrations){$rules+="Registered $name"}
+    $rules | Where-Object {Test-PortablezRule $_ $entry} | Sort-Object -Unique | Select-Object -First 12
+}
+
+function Set-PortablezRules($lesson,$ini){
+    $lines=@(Get-Content -LiteralPath $ini)
+    if($lines -contains '[RegistryKeys]' -or $lines -contains '[Activate]'){throw 'Existing registry profile requires manual review.'}
+    $keys=@()
+    $values=@()
+    foreach($rule in $lesson.Rules){
+        if(!(Test-PortablezRule $rule $lesson.Entry)){throw 'Unsafe launcher rule.'}
+        $type,$name=$rule -split ' ',2
+        switch($type){
+            Class {$keys+="-=HKCU\Software\Classes\$name"}
+            Capabilities {$keys+="-=HKCU\Software\$name"}
+            Registered {$values+="$($values.Count+1)=HKCU\Software\RegisteredApplications\$name"}
+        }
+    }
+    $lines+=@('','[Activate]','Registry=true')
+    if($keys){$lines+=@('','[RegistryKeys]')+$keys}
+    if($values){$lines+=@('','[RegistryValueBackupDelete]')+$values}
+    $lines | Set-Content -LiteralPath $ini -Encoding Ascii
 }
 
 function Set-PortablezProfileFix($fix,$meta,$ini){
@@ -150,15 +189,18 @@ function Invoke-PortablezChecks($packagePath,$log,$facts){
         & $log "$result $failure"
         if($facts -and $result -ne 'Pass'){
             $facts.Symptom=switch -Regex ("$result $failure"){
-                'still running|after close|close request|could not close' {'Exit';break}
+                'still running|after close|close request|could not close|normal close|tray icon|guest action' {'Exit';break}
                 'residue|left behind|registry changes|restoration' {'Residue';break}
                 'retained|raw profile' {'Storage';break}
                 default {'Startup'}
             }
             $facts.Tried=@($fixes)
-            $evidence="$result $failure "+(Get-Content -LiteralPath "$dir\Portable-window.json" -Raw -ErrorAction SilentlyContinue)
-            $facts.Signals=@(foreach($signal in 'WebView2','JVM','Java','VCRUNTIME140','GSettings','URL handler','no window','dialog','still running','timed out','offline'){
-                if($evidence -match $signal){$signal}
+            $facts.Observed=@(($facts.Observed + @(Get-PortablezRules $report $meta.Entry)) | Sort-Object -Unique | Select-Object -First 12)
+            $facts.Screenshot=$null
+            if([IO.File]::Exists("$dir\failure.png")){$facts.Screenshot="$dir\failure.png"}
+            $diagnostic="$result $failure "+(Get-Content -LiteralPath "$dir\Portable-window.json" -Raw -ErrorAction SilentlyContinue)
+            $facts.Signals=@(foreach($signal in 'WebView2','JVM','Java','VCRUNTIME140','GSettings','URL handler','no window','startup dialog','still running','normal close','tray icon','timed out','offline','exit command failed','outside target','lost app focus','close blocked'){
+                if($diagnostic -match $signal){$signal}
             })
         }
         if(!$fix){

@@ -116,7 +116,8 @@ function Start-JobUI($action,$settings){
             $settings.Remove('Learn')
             if($settings.Ask){
                 $messages.Enqueue("Consulting $($settings.Ask) ...")
-                $answer=Get-PortablezAdvice $settings.Ask $facts
+                $answer=Get-PortablezAdvice $settings.Ask $facts -WithScreenshot:([bool]$settings.ImageHash) -ImageHash $settings.ImageHash
+                $settings.Remove('ImageHash')
                 switch($answer.Action){
                     Capture {throw 'Assistant suggests Capture in Sandbox. Select the original offline installer and use the guided picker.'}
                     Tools {throw 'Assistant suggests checking PortableApps tools, lessmsi and Windows Sandbox. See Quick guide.'}
@@ -145,9 +146,47 @@ function Offer-PortablezHelp {
     $ui.AskClaude.IsEnabled=[bool](Find-PortablezCli Claude)
     $ui.Assist.Visibility='Visible'
     if($ui.AskCodex.IsEnabled -or $ui.AskClaude.IsEnabled){
-        $ui.Log.AppendText("`r`nAsk an installed CLI for a supported fix, or continue manually.`r`n")
+        $ui.Log.AppendText("`r`nAsk an installed CLI to design a fix. Review the evidence before sending.`r`n")
     }else{$ui.Log.AppendText("`r`nFor assistance, install Codex CLI or Claude Code and reopen Portablez. See Quick guide.`r`n")}
     $ui.Log.ScrollToEnd()
+}
+function Confirm-PortablezAdvice($provider,$facts,$settings){
+    $summary=(Get-PortablezQuestion $facts).Summary
+    $message="Send this summary to $provider using your CLI account? Usage charges may apply.`n`n$summary`n`nPortablez can retry once in a fresh offline Sandbox and save a passing lesson locally. Sharing on GitHub requires separate approval."
+    try{
+        $path=Get-PortablezScreenshot $facts
+        $bytes=[IO.File]::ReadAllBytes($path)
+        $bitmap=[Windows.Media.Imaging.BitmapFrame]::Create([IO.MemoryStream]::new($bytes), 'None', 'OnLoad')
+    }catch{
+        return [Windows.MessageBox]::Show($window,$message,'Ask '+$provider+'?', 'YesNo','Question','No') -eq 'Yes'
+    }
+    $dialog=[Windows.Markup.XamlReader]::Parse(@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" WindowStartupLocation="CenterOwner" Width="800" Height="650">
+  <DockPanel Margin="16">
+    <StackPanel DockPanel.Dock="Bottom">
+      <CheckBox Name="Include" Margin="0,12" Content="Include this Sandbox screenshot and let the assistant design guest dialog actions"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Name="Send" Padding="18,5" Margin="0,0,8,0">Send</Button>
+        <Button IsCancel="True" IsDefault="True" Padding="18,5">Cancel</Button>
+      </StackPanel>
+    </StackPanel>
+    <ScrollViewer DockPanel.Dock="Top" MaxHeight="180" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10">
+      <TextBlock Name="Summary" TextWrapping="Wrap"/>
+    </ScrollViewer>
+    <Image Name="Preview" Stretch="Uniform"/>
+  </DockPanel>
+</Window>
+'@)
+    $dialog.Owner=$window
+    $dialog.Title="Ask $provider"
+    $dialog.FindName('Summary').Text=$message
+    $dialog.FindName('Preview').Source=$bitmap
+    $dialog.FindName('Send').Add_Click({$dialog.DialogResult=$true})
+    if(!$dialog.ShowDialog()){return $false}
+    if($dialog.FindName('Include').IsChecked){
+        $settings.ImageHash=(Get-FileHash -InputStream ([IO.MemoryStream]::new($bytes))).Hash
+    }
+    return $true
 }
 function Ask-Portablez($provider){
     if(!(Find-PortablezCli $provider)){
@@ -155,10 +194,8 @@ function Ask-Portablez($provider){
         $ui.Log.ScrollToEnd()
         return
     }
-    $summary=(Get-PortablezQuestion $state.facts).Summary
-    $message="Send this summary to $provider using your CLI account? Provider usage charges may apply.`n`n$summary`n`nPortablez may retry once with a different EXE or profile, test in offline Sandbox and save a passing lesson locally. Sharing on GitHub requires separate approval."
-    if([Windows.MessageBox]::Show($window,$message,'Ask '+$provider+'?', 'YesNo','Question','No') -ne 'Yes'){return}
     $settings=$state.settings.Clone()
+    if(!(Confirm-PortablezAdvice $provider $state.facts $settings)){return}
     $settings.Ask=$provider
     $ui.Verify.IsChecked=$true
     Start-JobUI Build $settings

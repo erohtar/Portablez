@@ -309,6 +309,15 @@ try {
     if($runtimeHash){$receipt['VCRuntimeSHA256']=$runtimeHash}
     if($lesson){
         $receipt['Lesson']=$lesson
+        if($lesson.Steps){
+            $Facts.Steps=$lesson.Steps
+            & $Log "Learned Sandbox actions: $($lesson.Steps -join ' -> ')"
+        }
+        if($lesson.Rules){
+            $Facts.Rules=$lesson.Rules
+            & $Log "Learned launcher rules: $($lesson.Rules -join ', ')"
+            Set-PortablezRules $lesson "$info\Launcher\$id.ini"
+        }
         $receipt=[pscustomobject]$receipt
         foreach($fix in $lesson.Fixes){
             & $Log (Set-PortablezProfileFix $fix $receipt "$info\Launcher\$id.ini")

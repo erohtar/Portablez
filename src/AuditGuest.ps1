@@ -259,7 +259,11 @@ function Measure-Run($label,$folder,$raw){
             Start-Sleep -Seconds 1
         }
     }
-    if($stremio){
+    if($meta.Lesson.Steps -and !$stremio -and !$webUI){
+        . "$PSScriptRoot\DialogGuest.ps1"
+        Invoke-PortablezDialog $meta.Lesson.Steps $window $target $label $folder $raw
+        $close='Guest actions: '+($meta.Lesson.Steps -join ' > ')
+    }elseif($stremio){
         # Stremio hides on close. Select the actual Quit command in its native menu.
         if($details.Class -eq '#32770' -or $title -notlike 'Stremio*'){throw "$label - unexpected Stremio window: $title"}
         if(!(AppProcesses "$folder\App\Program\stremio-runtime.exe")){throw "$label - Stremio runtime missing"}
@@ -361,6 +365,20 @@ try {
     $a=Measure-Run 'Portable' $first $false
     $obsidian=$meta.Entry -eq 'Obsidian.exe' -and $meta.Mode -eq 'Electron'
     $notes=@()
+    # Exercise learned registration backups with pre-existing guest values on relocation.
+    $markers=@()
+    foreach($line in $config){
+        if($line -match '^-=HKCU\\Software\\([a-z0-9.-]+)$'){
+            $markers+=@{Key="HKCU:\Software\$($Matches[1])";Name='PortablezMarker'}
+        }elseif($line -match '^\d+=HKCU\\Software\\RegisteredApplications\\([a-z0-9 .-]+)$'){
+            $markers+=@{Key='HKCU:\Software\RegisteredApplications';Name=$Matches[1]}
+        }
+    }
+    foreach($marker in $markers){
+        $notes+="First exit clean for $($marker.Key) $($marker.Name) = $($marker.Key.Replace('HKCU:','HKCU') -notin $a.After)"
+        if(!(Test-Path -LiteralPath $marker.Key)){New-Item -Path $marker.Key | Out-Null}
+        Set-ItemProperty -LiteralPath $marker.Key -Name $marker.Name -Value 'Portablez test registration'
+    }
     # Test exactly what PAL was configured to restore, including newly detected handlers.
     $schemes=@(foreach($line in Get-Content "$first\App\AppInfo\Launcher\$($meta.AppID).ini"){
         if($line -match '^-=\s*HKCU\\Software\\Classes\\([a-z][a-z0-9.+-]{1,63})$'){$Matches[1]}
@@ -432,7 +450,20 @@ try {
         $moved=$json.vaults.abcdef1234567890.path -eq "$second\Data\Portablez Vault"
         $notes+=@("Seeded vault path rewritten = $moved","Relocated vault visible in window title = $($b.TestVaultVisible)")
     }
+    foreach($marker in $markers){
+        $ok=(Get-Item -LiteralPath $marker.Key).GetValue($marker.Name) -eq 'Portablez test registration'
+        $notes+="Restored $($marker.Key) $($marker.Name) = $ok"
+    }
     $c=Measure-Run 'Raw' $raw $true
+    $registrations=@()
+    $changes=@($a.After)+@($c.After)
+    if('HKCU\Software\RegisteredApplications' -in $changes){
+        $key=Get-Item -LiteralPath 'HKCU:\Software\RegisteredApplications'
+        $registrations=@(foreach($name in $key.GetValueNames()){
+            if($key.GetValue($name) -match '^Software\\([a-z0-9.-]+)\\Capabilities$' -and
+               "HKCU\Software\$($Matches[1])\Capabilities" -in $changes){$name}
+        })
+    }
     $checks=@($a,$b,$c)
     $retained=@($a.DataFiles | Where-Object {$_ -in $b.DataFiles})
     if($a.CloseMethod -eq 'Tray > Quit Stremio'){
@@ -456,7 +487,7 @@ try {
         ProgramSHA256=(Get-FileHash -LiteralPath "$second\App\Program\$($meta.Entry)").Hash
         LauncherSHA256=(Get-FileHash -LiteralPath "$second\$($meta.AppID).exe").Hash
         ConfigSHA256=(Get-FileHash -LiteralPath "$second\App\AppInfo\Launcher\$($meta.AppID).ini").Hash
-        Runs=$checks; RetainedPaths=$retained; Checks=$notes; ObservedProtocols=$observed
+        Runs=$checks; RetainedPaths=$retained; Checks=$notes; ObservedProtocols=$observed; Registrations=$registrations
     }
     if($meta.VCRuntimeSHA256){
         $bin=Split-Path -LiteralPath "$second\App\Program\$($meta.Entry)"
