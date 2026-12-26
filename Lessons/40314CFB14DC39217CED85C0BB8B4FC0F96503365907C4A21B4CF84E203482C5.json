@@ -1,0 +1,10 @@
+{
+    "Schema":  1,
+    "InputSHA256":  "40314CFB14DC39217CED85C0BB8B4FC0F96503365907C4A21B4CF84E203482C5",
+    "Entry":  "Modrinth App.exe",
+    "Mode":  "Standard",
+    "Fixes":  [
+                  "WebView"
+              ],
+    "Symptom":  "Startup"
+}
