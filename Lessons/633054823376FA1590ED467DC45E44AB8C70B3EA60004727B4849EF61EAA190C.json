@@ -1,0 +1,19 @@
+{
+    "Schema":  2,
+    "InputSHA256":  "633054823376FA1590ED467DC45E44AB8C70B3EA60004727B4849EF61EAA190C",
+    "Entry":  "PFiles\\ownCloud\\owncloud.exe",
+    "Mode":  "Standard",
+    "Fixes":  [
+
+              ],
+    "Symptom":  "Exit",
+    "Steps":  [
+                  "Wait 2000",
+                  "Key Escape",
+                  "Wait 2000",
+                  "Click 518 533",
+                  "Wait 3000",
+                  "Quit --quit",
+                  "Wait 5000"
+              ]
+}
