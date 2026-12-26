@@ -1,0 +1,24 @@
+{
+    "Schema":  2,
+    "InputSHA256":  "A750260DE75796027B6066EC0B9AD560768797FCA875F056B80DC1DB7982000B",
+    "Entry":  "SimpleX\\SimpleX.exe",
+    "Mode":  "Standard",
+    "Fixes":  [
+
+              ],
+    "Symptom":  "Residue",
+    "Steps":  [
+                  "Close",
+                  "Wait 1000",
+                  "Click 500 575",
+                  "Wait 2000"
+              ],
+    "Rules":  [
+                  "Capabilities chat.simplex.app",
+                  "Class simplex",
+                  "Class SimpleX.simplex",
+                  "Class SimpleX.simplexchat",
+                  "Class simplexchat",
+                  "Registered SimpleX Chat"
+              ]
+}
